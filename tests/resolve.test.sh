@@ -12,15 +12,16 @@ set -eu
 here="$(dirname "$0")"
 root="$(cd "${here}/.." && pwd)"
 resolve="${root}/resolve.sh"
-published="busybox"
+published="docker.io/library/busybox"
 tag="musl"
 # Names only this suite creates, so removing them afterwards touches nothing else.
-local_only="dev-image-action-test/local-only:1"
-shared="dev-image-action-test/shared:1"
+local_only="docker.io/dev-image-action-test/local-only:1"
+shared="docker.io/dev-image-action-test/shared:1"
+ghcr_local="ghcr.io/dev-image-action-test/local-only:1"
 
 work="$(mktemp -d)"
 cleanup() {
-  docker rmi "${local_only}" "${shared}" local-only:candidate >/dev/null 2>&1 || :
+  docker rmi "${local_only}" "${shared}" "${ghcr_local}" local-only:candidate >/dev/null 2>&1 || :
   rm -rf "${work}"
 }
 trap cleanup EXIT INT TERM
@@ -206,14 +207,27 @@ refused "a file that is not there is refused" "is not there" \
   DEVCONTAINER_FILE=absent.json
 refused "a reference with no tag is refused" "carries no tag" \
   IMAGE="${published}"
+refused "a namespaced docker.io reference with no tag is refused" "carries no tag" \
+  IMAGE="docker.io/h3nc4/busybox"
 refused "a registry port is no substitute for a tag" "carries no tag" \
-  IMAGE="localhost:5000/${published}"
+  IMAGE="localhost:5000/busybox"
+refused "a ghcr.io reference with no tag is refused" "carries no tag" \
+  IMAGE="ghcr.io/h3nc4/busybox"
+refused "and so is one under a registry port and a namespace" "carries no tag" \
+  IMAGE="localhost:5000/h3nc4/busybox"
+docker tag "${published}:${tag}" "${ghcr_local}"
+pin ghcr.json "${ghcr_local}"
+check "a ghcr.io pin in the dev container file is read whole" "${ghcr_local}" \
+  resolved "${base}" DEVCONTAINER_FILE=ghcr.json
+check "and reported as the published name" "${ghcr_local}" \
+  output published
+rm -f ghcr.json
 rm -f alt.json commented.json keyless.json
 
 echo "Rebuilding when the inputs move"
 printf 'FROM %s:%s\nRUN true\n' "${published}" "${tag}" >docker/dev.Dockerfile
 git commit -qam "touch the dockerfile"
-check "a changed dockerfile builds a candidate" "${published}:candidate" \
+check "a changed dockerfile builds a candidate" "busybox:candidate" \
   resolved "${base}"
 check "the candidate is reported as built" "true" \
   output built
@@ -223,25 +237,28 @@ check "a changed dockerfile still builds a locally present image" "local-only:ca
   resolved "${base}" IMAGE="${local_only}"
 check "a shared image is used even though the inputs moved" "${local_only}" \
   resolved "${base}" IMAGE="${local_only}" SHARED=dev-image
-check "an unreachable base builds a candidate" "${published}:candidate" \
+check "an unreachable base builds a candidate" "busybox:candidate" \
   resolved deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 check "a path outside image-inputs is ignored" "${published}:${tag}" \
   resolved "${base}" IMAGE_INPUTS=scripts/entrypoint.sh
 printf 'changed\n' >scripts/switch-user.sh
 git commit -qam "touch a copied script"
-check "any listed input counts, not just the dockerfile" "${published}:candidate" \
+check "any listed input counts, not just the dockerfile" "busybox:candidate" \
   resolved "${base}"
 
 echo "Bootstrapping, and recovering from a tag that is not there"
 head_sha="$(git rev-parse HEAD)"
 check "an unpullable published image builds instead" "nonexistent-dev-xyz:candidate" \
-  resolved "${head_sha}" IMAGE=h3nc4/nonexistent-dev-xyz:1
+  resolved "${head_sha}" IMAGE=docker.io/h3nc4/nonexistent-dev-xyz:1
 check "a share job builds an unpublished pin too" "nonexistent-dev-xyz:candidate" \
-  resolved "${head_sha}" IMAGE=h3nc4/nonexistent-dev-xyz:1 PULL=false
+  resolved "${head_sha}" IMAGE=docker.io/h3nc4/nonexistent-dev-xyz:1 PULL=false
 
+check "a ghcr.io image that cannot be pulled builds a candidate without its registry" \
+  "nonexistent-dev-xyz:candidate" \
+  resolved "${head_sha}" IMAGE=ghcr.io/h3nc4/nonexistent-dev-xyz:1
 check "a shared artifact missing the image falls back to the usual way" \
   "nonexistent-dev-xyz:candidate" \
-  resolved "${head_sha}" IMAGE=h3nc4/nonexistent-dev-xyz:1 SHARED=dev-image
+  resolved "${head_sha}" IMAGE=docker.io/h3nc4/nonexistent-dev-xyz:1 SHARED=dev-image
 check "and it warns about the mismatch" "1" \
   grep -c "did not hold" "${work}/log"
 
@@ -252,7 +269,7 @@ share() { # $1=published name: runs share.sh on the candidate the last build lef
   env - PATH="${PATH}" HOME="${HOME}" \
     GITHUB_OUTPUT="${shared_out}" \
     RUNNER_TEMP="${work}" \
-    CANDIDATE="${published}:candidate" \
+    CANDIDATE="busybox:candidate" \
     PUBLISHED="$1" \
     ARTIFACT=dev-image \
     sh "${root}/share.sh" >"${work}/log" 2>&1 || {
@@ -269,7 +286,7 @@ image_id() {
 on_disk() { if [ -s "$1" ]; then echo present; else echo gone; fi; }
 loads() { if ARCHIVE_DIR="$1" sh "${root}/load.sh" >/dev/null 2>&1; then echo loaded; else echo refused; fi; }
 
-candidate_id="$(image_id "${published}:candidate")"
+candidate_id="$(image_id "busybox:candidate")"
 archive="$(share "${shared}")"
 check "the archive is written" "present" \
   on_disk "${archive}"
@@ -318,7 +335,7 @@ resolved "${base}" >/dev/null
 check "an image without bash falls back to /bin/sh" "/bin/sh" \
   chosen_entrypoint
 
-printf 'FROM bash:5.3-alpine3.22\nRUN ln -s /usr/local/bin/bash /bin/bash\n' \
+printf 'FROM docker.io/library/bash:5.3-alpine3.22\nRUN ln -s /usr/local/bin/bash /bin/bash\n' \
   >docker/bash.Dockerfile
 git add -A
 git commit -qm "a fixture image carrying bash"
