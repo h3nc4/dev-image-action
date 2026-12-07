@@ -26,7 +26,7 @@ jobs:
       - name: Lint shell scripts
         run: shellcheck -o all resolve.sh share.sh load.sh cleanup.sh tests/*.sh
       - name: Run rhysd/actionlint
-        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        uses: docker://docker.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
   test:
     name: Test resolve.sh
@@ -56,8 +56,8 @@ jobs:
           docker-args: -e FIXTURE=reached
       - name: The output and the environment agree
         run: |
-          test "${{ steps.dev.outputs.image }}" = "busybox:musl"
-          test "${DEV_IMAGE}" = "busybox:musl"
+          test "${{ steps.dev.outputs.image }}" = "docker.io/library/busybox:musl"
+          test "${DEV_IMAGE}" = "docker.io/library/busybox:musl"
       - name: The invocation runs, mounts the checkout and takes extra flags
         run: |
           test "$($DEV_RUN -c 'grep -c busybox:musl /workspace/tests/fixture/devcontainer.json')" = "1"
@@ -107,7 +107,7 @@ jobs:
           artifact: fixture-image
       - name: It hands on the published name and runs here in the candidate
         run: |
-          test "${{ steps.dev.outputs.image }}" = "busybox:musl"
+          test "${{ steps.dev.outputs.image }}" = "docker.io/library/busybox:musl"
           test "${{ steps.dev.outputs.artifact }}" = "fixture-image"
           test "${DEV_IMAGE}" = "busybox:candidate"
           test "$($DEV_RUN -c 'cat /etc/dev-image-candidate')" = "candidate"
@@ -129,12 +129,12 @@ jobs:
           artifact: fixture-image-unused
       - name: It names the pin and uploads nothing
         run: |
-          test "${{ steps.dev.outputs.image }}" = "busybox:musl"
+          test "${{ steps.dev.outputs.image }}" = "docker.io/library/busybox:musl"
           test -z "${{ steps.dev.outputs.artifact }}"
-          test "${DEV_IMAGE}" = "busybox:musl"
+          test "${DEV_IMAGE}" = "docker.io/library/busybox:musl"
       - name: It left the pin unpulled, and the invocation pulls it on first use
         run: |
-          if docker image inspect busybox:musl >/dev/null 2>&1; then exit 1; fi
+          if docker image inspect docker.io/library/busybox:musl >/dev/null 2>&1; then exit 1; fi
           test "$($DEV_RUN -c 'grep -c busybox:musl /workspace/tests/fixture/devcontainer.json')" = "1"
 
   share-without-upload:
@@ -168,7 +168,7 @@ jobs:
           artifact-path: ${{ steps.archive.outputs.dir }}
       - name: It runs in the loaded candidate
         run: |
-          test "${{ steps.use.outputs.image }}" = "busybox:musl"
+          test "${{ steps.use.outputs.image }}" = "docker.io/library/busybox:musl"
           test "$($DEV_RUN -c 'cat /etc/dev-image-candidate')" = "candidate"
           test ! -e "${{ steps.dev.outputs.path }}"
 
@@ -190,7 +190,7 @@ jobs:
           base-sha: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
       - name: It runs in the candidate without building one
         run: |
-          test "${{ steps.dev.outputs.image }}" = "busybox:musl"
+          test "${{ steps.dev.outputs.image }}" = "docker.io/library/busybox:musl"
           test "$($DEV_RUN -c 'cat /etc/dev-image-candidate')" = "candidate"
           if docker image inspect busybox:candidate >/dev/null 2>&1; then exit 1; fi
 

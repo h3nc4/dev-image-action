@@ -115,11 +115,11 @@ When `share` built nothing, its `artifact` output is empty and it doesn't upload
 
 ## Requirements
 
-**Pin the image with a tag.** The `image` key has to read `you/yourproject-dev:7`, not `you/yourproject-dev`. A reference with no tag pulls whichever image `latest` points at that morning, which is the opposite of a pin, so the action refuses one rather than resolving something it cannot name. The tag belongs to the last path element, since a colon before that one is a registry's port.
+**Pin the image with a tag.** The `image` key has to read `ghcr.io/you/yourproject-dev:7`, not `ghcr.io/you/yourproject-dev`. Docker Hub references such as `docker.io/you/yourproject-dev:7` work the same way. A reference with no tag pulls whichever image `latest` points at that morning, which is the opposite of a pin, so the action refuses one rather than resolving something it cannot name. The tag belongs to the last path element, since a colon before that one is a registry's port.
 
 **Check out with `fetch-depth: 0`.** The decision is a diff against the base commit, and a shallow checkout leaves that commit out of the clone. The action treats a missing base as one that rules nothing out, and it builds a candidate on every run. A shallow clone still passes, at the price of that rebuild each time.
 
-**Log in before the pull.** A job that skips the rebuild pulls the published image instead, and pulling anonymously counts against a rate limit shared with every runner on the same address. Private repositories refuse it outright. Put `docker/login-action` before this step. The pull happens inside it, and a pull that fails does not stop the job: the image gets built from the checkout instead, under a warning that says so. That is what makes a first publish work, and it means a missing login costs a rebuild rather than a red run.
+**Log in before the pull.** A job that skips the rebuild pulls the published image instead, and pulling anonymously counts against a rate limit shared with every runner on the same address. Private repositories refuse it outright. Put `docker/login-action` before this step. For ghcr.io it takes `registry: ghcr.io`, `github.actor` as the username and `secrets.GITHUB_TOKEN` as the password, and the job needs `packages: read`. A private package also has to list the repository under its Actions access. The pull happens inside it, and a pull that fails does not stop the job: the image gets built from the checkout instead, under a warning that says so. That is what makes a first publish work, and it means a missing login costs a rebuild rather than a red run.
 
 **Pass what the action cannot assume.** Where the build tool keeps its cache, and any device the suite needs, belong in `docker-args`:
 
