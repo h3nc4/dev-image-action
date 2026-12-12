@@ -143,6 +143,10 @@ The action diffs `base-sha` against `HEAD`, limited to `image-inputs`.
 * The base no longer resolves, which is what a force-push leaves behind. Nothing can be ruled out, so it builds.
 * The published image cannot be pulled, so it builds and warns. A project that has never published its first image starts here, without a bootstrap step of its own.
 
+## Insecure builds
+
+A Dockerfile with `RUN --security=insecure`, such as one that boots an emulator under KVM, needs a builder that allows the entitlement, which the default one refuses. When the Dockerfile contains that flag, the build creates a `docker-container` buildx builder named `dev-image-insecure` that allows `security.insecure`, and builds with `buildx build --load --allow security.insecure`. The `share` entry point does this too, without setting up buildx beforehand. The runner has to permit privileged containers.
+
 ## Caching between runs
 
 `share` removes the rebuild in every job of one run. `cache-from` and `cache-to` with `type=gha` also shorten the one build that remains, by reusing layers from earlier runs. Caching stays off unless asked for, because an image squashed into one layer gains little from a cache entry and can crowd everything else out of a small budget.
