@@ -122,9 +122,18 @@ if [ -z "${image}" ]; then
   image="${published_repo##*/}:candidate"
   echo "Building ${image} from this checkout:" >&2
   echo "${changed}" | sed 's/^/  /' >&2
+  # The default builder rejects the entitlement, and share jobs set up no buildx of their own.
+  insecure=""
+  if grep -qF -- '--security=insecure' "${dockerfile}"; then
+    insecure="true"
+    docker buildx create --use --name dev-image-insecure --driver docker-container \
+      --buildkitd-flags '--allow-insecure-entitlement security.insecure' >/dev/null ||
+      docker buildx use dev-image-insecure
+  fi
   set -- build
-  if [ -n "${CACHE_FROM:-}" ] || [ -n "${CACHE_TO:-}" ]; then
+  if [ -n "${insecure}" ] || [ -n "${CACHE_FROM:-}" ] || [ -n "${CACHE_TO:-}" ]; then
     set -- buildx build --load
+    if [ -n "${insecure}" ]; then set -- "$@" --allow security.insecure; fi
     if [ -n "${CACHE_FROM:-}" ]; then set -- "$@" --cache-from "${CACHE_FROM}"; fi
     if [ -n "${CACHE_TO:-}" ]; then set -- "$@" --cache-to "${CACHE_TO}"; fi
   fi

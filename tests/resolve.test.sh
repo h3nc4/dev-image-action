@@ -134,7 +134,8 @@ check "a pulled image is not reported as built" "false" \
 
 echo "Naming a published pin without pulling it"
 # A stand-in for docker logs every call and forwards it, except that FAKE_ABSENT reads as missing
-# from the daemon and FAKE_UNLISTED makes every manifest lookup fail.
+# from the daemon, FAKE_UNLISTED makes every manifest lookup fail and FAKE_BUILDX answers builder
+# and buildx build calls without running them.
 real_docker="$(command -v docker)"
 mkdir -p "${work}/docker-bin"
 cat >"${work}/docker-bin/docker" <<FAKE
@@ -143,6 +144,7 @@ echo "\$*" >>"\${DOCKER_LOG}"
 for last in "\$@"; do :; done
 case "\$1 \$2" in
   "image inspect") [ "\${last}" != "\${FAKE_ABSENT:-}" ] || exit 1 ;;
+  "buildx create" | "buildx build" | "buildx use") [ -z "\${FAKE_BUILDX:-}" ] || exit 0 ;;
   "buildx imagetools" | "manifest inspect") [ -z "\${FAKE_UNLISTED:-}" ] || exit 1 ;;
   *) ;;
 esac
@@ -245,6 +247,30 @@ printf 'changed\n' >scripts/switch-user.sh
 git commit -qam "touch a copied script"
 check "any listed input counts, not just the dockerfile" "busybox:candidate" \
   resolved "${base}"
+
+printf 'FROM %s:%s\nRUN --security=insecure true\n' "${published}" "${tag}" >docker/insecure.Dockerfile
+git add -A
+git commit -qm "an insecure fixture"
+builds() { grep -E '^(build|buildx build) ' "${work}/docker.log" || :; }
+creates() { grep -c '^buildx create ' "${work}/docker.log" || :; }
+check "an insecure dockerfile still builds a candidate" "busybox:candidate" \
+  spied "${base}" FAKE_BUILDX=1 DOCKERFILE=docker/insecure.Dockerfile
+check "after creating one builder" "1" \
+  creates
+check "that allows the insecure entitlement" "1" \
+  grep -c '^buildx create .*--allow-insecure-entitlement security.insecure' "${work}/docker.log"
+check "and builds into the daemon with that entitlement" \
+  "buildx build --load --allow security.insecure -f docker/insecure.Dockerfile -t busybox:candidate ." \
+  builds
+spied "${base}" FAKE_BUILDX=1 DOCKERFILE=docker/insecure.Dockerfile CACHE_FROM=type=gha >/dev/null
+check "cache flags join the entitlement" \
+  "buildx build --load --allow security.insecure --cache-from type=gha -f docker/insecure.Dockerfile -t busybox:candidate ." \
+  builds
+spied "${base}" FAKE_BUILDX=1 >/dev/null
+check "so a plain dockerfile creates no builder" "0" \
+  creates
+check "and builds with plain docker build" "build -f docker/dev.Dockerfile -t busybox:candidate ." \
+  builds
 
 echo "Bootstrapping, and recovering from a tag that is not there"
 head_sha="$(git rev-parse HEAD)"
