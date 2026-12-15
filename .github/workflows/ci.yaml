@@ -24,7 +24,7 @@ jobs:
       - name: Run actions/checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Lint shell scripts
-        run: shellcheck -o all resolve.sh share.sh load.sh cleanup.sh tests/*.sh
+        run: shellcheck -o all resolve.sh share.sh push.sh load.sh cleanup.sh cleanup-registry.sh tests/*.sh
       - name: Run rhysd/actionlint
         uses: docker://docker.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
@@ -36,6 +36,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Exercise both decisions and the exported invocation
         run: ./tests/resolve.test.sh
+      - name: Push to and delete from a registry
+        run: ./tests/registry.test.sh
 
   published:
     name: Use the action, published image
@@ -171,6 +173,42 @@ jobs:
           test "${{ steps.use.outputs.image }}" = "docker.io/library/busybox:musl"
           test "$($DEV_RUN -c 'cat /etc/dev-image-candidate')" = "candidate"
           test ! -e "${{ steps.dev.outputs.path }}"
+
+  share-registry:
+    name: Share through a registry
+    runs-on: ubuntu-latest
+    services:
+      registry:
+        image: docker.io/library/registry:3@sha256:478f5cb50b0be69cec368703677c25cfc92f69b47dc35ad0d79f797f461f00d2
+        ports:
+          - 5000:5000
+    steps:
+      - name: Run actions/checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Share, to the registry
+        id: dev
+        uses: ./share
+        with:
+          devcontainer-file: tests/fixture/devcontainer.json
+          dockerfile: tests/fixture/Dockerfile
+          image-inputs: tests/fixture/Dockerfile
+          base-sha: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+          registry: localhost:5000/fixture
+      - name: It hands on the run tag and makes no artifact
+        run: |
+          test "${{ steps.dev.outputs.image }}" = "localhost:5000/fixture:run-${{ github.run_id }}-${{ github.run_attempt }}"
+          test "${{ steps.dev.outputs.registry-image }}" = "${{ steps.dev.outputs.image }}"
+          test -z "${{ steps.dev.outputs.artifact }}"
+      - name: Drop the local copies
+        run: docker rmi "${{ steps.dev.outputs.image }}" busybox:candidate
+      - name: Resolve, by pulling
+        id: use
+        uses: ./
+        with:
+          image: ${{ steps.dev.outputs.image }}
+          base-sha: ""
+      - name: It runs in the pulled candidate
+        run: test "$($DEV_RUN -c 'cat /etc/dev-image-candidate')" = "candidate"
 
   use-shared:
     name: Use the shared candidate

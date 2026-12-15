@@ -17,14 +17,27 @@ inputs:
     description: The share job's artifact output. Empty, there is nothing to delete.
     required: false
     default: ""
+  registry-image:
+    description: The share job's registry-image output. Empty, no registry version is deleted.
+    required: false
+    default: ""
   token:
-    description: Token the REST API is called with. It needs actions write on this repository.
+    description: >
+      Token the REST API is called with. It needs actions write on this repository, and for a
+      registry image the admin role on the package, which a package grants a repository under
+      its Manage Actions access.
     required: false
     default: ${{ github.token }}
 
 runs:
   using: composite
   steps:
+    - if: inputs.registry-image != ''
+      shell: sh
+      run: "${{ github.action_path }}/../cleanup-registry.sh"
+      env:
+        REGISTRY_IMAGE: ${{ inputs.registry-image }}
+        TOKEN: ${{ inputs.token }}
     - shell: sh
       run: "${{ github.action_path }}/../cleanup.sh"
       env:

@@ -80,12 +80,28 @@ inputs:
     required: false
     default: "true"
 
+  registry:
+    description: >
+      Registry repository to push the candidate to, such as ghcr.io/owner/image, under a tag of
+      this run. The other jobs then pull it and no artifact is made. The token needs write
+      access to the package, and a refused login or push falls back to the artifact.
+    required: false
+    default: ""
+  registry-token:
+    description: Token the registry login uses. For ghcr.io it needs packages write.
+    required: false
+    default: ${{ github.token }}
+
 outputs:
   image:
     description: >
-      Image the other jobs pass as their image input. It is the published name, which a job
-      that loads the artifact finds already present and one that does not pulls.
-    value: ${{ steps.resolve.outputs.published }}
+      Image the other jobs pass as their image input. It is the registry tag of this run when
+      the candidate was pushed, and otherwise the published name, which a job that loads the
+      artifact finds already present and one that does not pulls.
+    value: ${{ steps.push.outputs.image || steps.resolve.outputs.published }}
+  registry-image:
+    description: Registry tag the candidate was pushed to, for the cleanup action. Empty when nothing was pushed.
+    value: ${{ steps.push.outputs.image }}
   artifact:
     description: Artifact the other jobs pass as their artifact input, empty when nothing was built.
     value: ${{ steps.save.outputs.artifact }}
@@ -112,15 +128,23 @@ runs:
         CACHE_TO: ${{ inputs.cache-to }}
         DOCKER_ARGS: ${{ inputs.docker-args }}
         PULL: "false"
+    - id: push
+      if: steps.resolve.outputs.built == 'true' && inputs.registry != ''
+      shell: sh
+      run: "${{ github.action_path }}/../push.sh"
+      env:
+        CANDIDATE: ${{ steps.resolve.outputs.image }}
+        REGISTRY: ${{ inputs.registry }}
+        TOKEN: ${{ inputs.registry-token }}
     - id: save
-      if: steps.resolve.outputs.built == 'true'
+      if: steps.resolve.outputs.built == 'true' && steps.push.outputs.image == ''
       shell: sh
       run: "${{ github.action_path }}/../share.sh"
       env:
         CANDIDATE: ${{ steps.resolve.outputs.image }}
         PUBLISHED: ${{ steps.resolve.outputs.published }}
         ARTIFACT: ${{ inputs.artifact }}
-    - if: steps.resolve.outputs.built == 'true' && inputs.upload != 'false'
+    - if: steps.resolve.outputs.built == 'true' && steps.push.outputs.image == '' && inputs.upload != 'false'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: ${{ inputs.artifact }}
