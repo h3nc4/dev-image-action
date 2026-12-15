@@ -143,6 +143,12 @@ The action diffs `base-sha` against `HEAD`, limited to `image-inputs`.
 * The base no longer resolves, which is what a force-push leaves behind. Nothing can be ruled out, so it builds.
 * The published image cannot be pulled, so it builds and warns. A project that has never published its first image starts here, without a bootstrap step of its own.
 
+## Sharing through a registry
+
+A large image is slow as an artifact, since a job downloads one archive, decompresses it and loads it. With `registry` set, `share` pushes the candidate to that repository under the tag `run-<run id>-<attempt>` and outputs the tag as `image`. The other jobs pull that tag. A pull downloads layers in parallel and unpacks each as it arrives, and a layer already in the registry is not sent again. The consumers pass `image` and `base-sha: ""` as before, and pass no `artifact`.
+
+The `registry-image` output names the tag for `cleanup`, which deletes that version of the package once every job has finished. The token needs `packages: write` to push. The delete needs the admin role on the package, which a package grants a repository under its Manage Actions access, or else a token of its own. On a pull request from a fork the login or push is refused. The image then goes through the artifact, and a refused delete only warns and leaves the tag in the registry.
+
 ## Insecure builds
 
 A Dockerfile with `RUN --security=insecure`, such as one that boots an emulator under KVM, needs a builder that allows the entitlement, which the default one refuses. When the Dockerfile contains that flag, the build creates a `docker-container` buildx builder named `dev-image-insecure` that allows `security.insecure`, and builds with `buildx build --load --allow security.insecure`. The `share` entry point does this too, without setting up buildx beforehand. The runner has to permit privileged containers.
@@ -193,7 +199,7 @@ A runner whose jobs share one Docker daemon keeps the published tag a consumer l
 
 ## Tests
 
-`./tests/resolve.test.sh` builds a throwaway repository and walks every decision above. It also covers what the action refuses, which is a dev container file that is absent, one without an image key, and a reference without a tag. It hands a candidate from `share.sh` to `load.sh` through a real archive, and runs `cleanup.sh` against a stand-in for curl serving both forges' listings. A stand-in for docker records every call, and the suite asserts that a `share` job finds a published pin in the registry and doesn't pull it. It then proves the exported invocation runs a command in the image, with the checkout mounted and any extra flags forwarded. It needs docker and git, plus jq or node for the cleanup cases, and it runs anywhere rather than only on a runner. CI runs it alongside jobs that use the actions for real. Two of them sit on either side of the decision. In the others `share` uploads a candidate, a consumer loads it, and `cleanup` deletes it and checks that the artifact is gone.
+`./tests/registry.test.sh` runs `push.sh` and `cleanup-registry.sh` against stand-ins for docker and curl. `./tests/resolve.test.sh` builds a throwaway repository and walks every decision above. It also covers what the action refuses, which is a dev container file that is absent, one without an image key, and a reference without a tag. It hands a candidate from `share.sh` to `load.sh` through a real archive, and runs `cleanup.sh` against a stand-in for curl serving both forges' listings. A stand-in for docker records every call, and the suite asserts that a `share` job finds a published pin in the registry and doesn't pull it. It then proves the exported invocation runs a command in the image, with the checkout mounted and any extra flags forwarded. It needs docker and git, plus jq or node for the cleanup cases, and it runs anywhere rather than only on a runner. CI runs it alongside jobs that use the actions for real. Two of them sit on either side of the decision. In the others `share` uploads a candidate, a consumer loads it, and `cleanup` deletes it and checks that the artifact is gone.
 
 ## License
 
